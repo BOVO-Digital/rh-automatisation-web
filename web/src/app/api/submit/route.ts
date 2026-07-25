@@ -58,8 +58,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Forwarding vers n8n
+    // Forwarding vers n8n (JSON base64 + X-API-Key — contrat webhook RH v11)
     const webhookUrl = process.env.N8N_WEBHOOK_URL;
+    const apiKey = process.env.N8N_WEBHOOK_API_KEY;
     if (!webhookUrl) {
       console.error("N8N_WEBHOOK_URL is not defined");
       return NextResponse.json(
@@ -68,29 +69,51 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const n8nFormData = new FormData();
-    n8nFormData.append("nom", sanitizedNom);
-    n8nFormData.append("email", sanitizedEmail);
-    if (sanitizedTelephone) n8nFormData.append("telephone", sanitizedTelephone);
-    n8nFormData.append("poste", poste);
-    if (sanitizedMessage) n8nFormData.append("message", sanitizedMessage);
-    n8nFormData.append("cv", cv);
-    n8nFormData.append("lettre", lettre);
+    const toBase64 = async (file: File) => {
+      const buf = Buffer.from(await file.arrayBuffer());
+      return buf.toString("base64");
+    };
+
+    const payload = {
+      nom: sanitizedNom,
+      email: sanitizedEmail,
+      telephone: sanitizedTelephone || "",
+      poste,
+      message: sanitizedMessage || "",
+      cv_base64: await toBase64(cv),
+      lettre_base64: await toBase64(lettre),
+    };
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+    const timeoutId = setTimeout(() => controller.abort(), 120000); // 120s — extraction IA + analyse
 
     try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (apiKey) headers["X-API-Key"] = apiKey;
+
       const n8nRes = await fetch(webhookUrl, {
         method: "POST",
-        body: n8nFormData,
+        headers,
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
 
       if (!n8nRes.ok) {
-        throw new Error(`N8N responded with ${n8nRes.status}`);
+        const errBody = await n8nRes.text().catch(() => "");
+        throw new Error(`N8N responded with ${n8nRes.status}: ${errBody.slice(0, 200)}`);
       }
+
+      const n8nJson = await n8nRes.json().catch(() => ({}));
+      return NextResponse.json({
+        ok: true,
+        nom: sanitizedNom,
+        poste,
+        score: n8nJson.score,
+        recommendation: n8nJson.recommendation,
+      });
     } catch (error: any) {
       clearTimeout(timeoutId);
       if (error.name === "AbortError") {
@@ -105,8 +128,6 @@ export async function POST(req: NextRequest) {
         { status: 502 } // Bad Gateway
       );
     }
-
-    return NextResponse.json({ ok: true, nom: sanitizedNom, poste });
   } catch (error) {
     console.error("Error processing form:", error);
     return NextResponse.json(

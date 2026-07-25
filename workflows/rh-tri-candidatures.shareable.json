@@ -1,0 +1,939 @@
+{
+  "name": "Assistant RH — Tri de Candidatures",
+  "nodes": [
+    {
+      "name": "Webhook Candidature",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        208,
+        976
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "rh-candidature-v11",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "name": "Check Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        976
+      ],
+      "parameters": {
+        "jsCode": "const EXPECTED = \"CHANGE_ME_WEBHOOK_API_KEY\";\nconst input = $input.first().json;\nconst headers = input.headers || {};\nconst key = String(headers[\"x-api-key\"] || headers[\"X-API-Key\"] || headers[\"X-Api-Key\"] || \"\").trim();\nif (!key || key !== EXPECTED) {\n  return [{ json: { auth_ok: false, error: true, stage: \"auth\", messages: [\"Unauthorized: header X-API-Key manquant ou invalide\"] } }];\n}\nreturn [{ json: { ...input, auth_ok: true, error: false, stage: \"auth\" } }];"
+      }
+    },
+    {
+      "name": "Auth OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        656,
+        976
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.auth_ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Extract + Decode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        880
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst body = input.body || input;\nconst nom = (body.nom || body.name || \"\").trim();\nconst email = (body.email || \"\").trim();\nconst telephone = (body.telephone || body.phone || \"\").trim();\nconst poste = (body.poste || body.position || \"\").trim();\nconst message = (body.message || \"\").trim();\nconst cvB64 = body.cv_base64 || body.cv || \"\";\nconst lettreB64 = body.lettre_base64 || body.lettre || \"\";\nconst errors = [];\nif (!nom || nom.length < 2) errors.push(\"Nom requis\");\nif (!email || !email.includes(\"@\")) errors.push(\"Email valide requis\");\nif (!poste) errors.push(\"Poste visé requis\");\nif (!cvB64) errors.push(\"CV requis (base64)\");\nif (!lettreB64) errors.push(\"Lettre requise (base64)\");\nif (errors.length > 0) {\n  return [{ json: { error: true, stage: \"validation\", messages: errors, nom, email, telephone, poste, message } }];\n}\nconst cvBuffer = Buffer.from(cvB64, \"base64\");\nconst lettreBuffer = Buffer.from(lettreB64, \"base64\");\nreturn [{\n  json: { nom, email, telephone, poste, message, error: false, stage: \"validation\" },\n  binary: {\n    cv: { data: cvBuffer.toString(\"base64\"), mimeType: \"application/pdf\", fileName: \"cv.pdf\" },\n    lettre: { data: lettreBuffer.toString(\"base64\"), mimeType: \"application/pdf\", fileName: \"lettre.pdf\" }\n  }\n}];"
+      }
+    },
+    {
+      "name": "Auth Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        880,
+        1072
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\":false,\"error\":\"Unauthorized\",\"stage\":\"auth\",\"message\":\"Header X-API-Key manquant ou invalide\"}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    },
+    {
+      "name": "Payload Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1104,
+        880
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.error }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Extract CV IA",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        1328,
+        784
+      ],
+      "parameters": {
+        "resource": "document",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-2.5-flash",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "text": "Tu es un extracteur de documents RH. Extrais TOUT le texte de ce PDF de façon fidèle et structurée. Si le document est un scan ou une image, fais un OCR. Ne résume pas, ne commente pas. Retourne uniquement le texte extrait.",
+        "inputType": "binary",
+        "binaryPropertyName": "cv",
+        "options": {
+          "maxOutputTokens": 8192
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "name": "Validation Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1328,
+        976
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: \"Validation failed\", stage: \"validation\", messages: $json.messages || [\"Payload invalide\"] }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "name": "Extract Lettre IA",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2224,
+        720
+      ],
+      "parameters": {
+        "resource": "document",
+        "modelId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "models/gemini-2.5-flash",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "text": "Tu es un extracteur de documents RH. Extrais TOUT le texte de ce PDF de façon fidèle et structurée. Si le document est un scan ou une image, fais un OCR. Ne résume pas, ne commente pas. Retourne uniquement le texte extrait.",
+        "inputType": "binary",
+        "binaryPropertyName": "lettre",
+        "options": {
+          "maxOutputTokens": 6144
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "name": "Extraction Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3408,
+        928
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: \"Extraction PDF failed\", stage: \"extraction\", message: $json.error || (($json.messages || [])[0]) || \"Impossible d'extraire le texte du CV/lettre\", messages: $json.messages || ($json.error ? [$json.error] : [\"Extraction failed\"]) }) }}",
+        "options": {
+          "responseCode": 422
+        }
+      }
+    },
+    {
+      "name": "Combine Texts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2896,
+        640
+      ],
+      "parameters": {
+        "jsCode": "const formData = $(\"Extract + Decode\").first().json;\nfunction safeJson(name) {\n  try {\n    const item = $(name).first();\n    if (!item) return null;\n    return item.json;\n  } catch (e) {\n    return null;\n  }\n}\nfunction pickText(j) {\n  if (!j) return \"\";\n  if (typeof j === \"string\") return j;\n  if (typeof j.text === \"string\" && j.text.trim()) return j.text;\n  if (typeof j.content === \"string\") return j.content;\n  if (j.content && Array.isArray(j.content.parts)) {\n    return j.content.parts.map(function(p) { return p.text || \"\"; }).join(\"\\n\");\n  }\n  if (typeof j.output === \"string\") return j.output;\n  return \"\";\n}\nconst cvText = (pickText(safeJson(\"Fallback Read CV PDF\")) || pickText(safeJson(\"Extract CV IA\")) || \"\").substring(0, 12000);\nconst lettreText = (pickText(safeJson(\"Fallback Read Lettre PDF\")) || pickText(safeJson(\"Extract Lettre IA\")) || pickText($input.first().json) || \"\").substring(0, 8000);\nconst extractionOk = cvText.trim().length >= 40 && lettreText.trim().length >= 40;\nreturn [{ json: { ...formData, cv_text: cvText, lettre_text: lettreText, extraction_ok: extractionOk, stage: \"extraction\", error: !extractionOk, messages: extractionOk ? [] : [\"Extraction PDF vide ou insuffisante (scan illisible?)\"] } }];"
+      }
+    },
+    {
+      "name": "Extraction OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3120,
+        640
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.extraction_ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "rightValue": true
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "IA Analyzer",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        3344,
+        496
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ \"## ROLE\\nTu es un Expert RH IA.\\n## OBJECTIFS\\nScore /100, recommandation shortlisted (≥75) / review (50-74) / rejected (<50).\\n## CONTEXTE\\nCandidat: \" + $json.nom + \"\\nPoste: \" + $json.poste + \"\\n\\n--- CV ---\\n\" + $json.cv_text + \"\\n\\n--- LETTRE ---\\n\" + $json.lettre_text + \"\\n\\n## CRITÈRES\\nskills_score /30, experience_score /30, motivation_score /20, fit_score /20, total_score /100.\\n## CONTRAINTES\\nFaits uniquement, pas de biais, commentaire 3-5 phrases.\\n## ACTION\\nProduis le JSON structuré.\" }}",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "name": "LLM Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        3360,
+        720
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "glm-5.2",
+          "cachedResultName": "glm-5.2"
+        },
+        "responsesApiEnabled": false,
+        "options": {
+          "maxTokens": 4096
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "name": "Score Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        3488,
+        720
+      ],
+      "parameters": {
+        "jsonSchemaExample": "{ \"skills_score\": 25, \"experience_score\": 20, \"motivation_score\": 15, \"fit_score\": 10, \"total_score\": 70, \"recommendation\": \"review\", \"comment\": \"Synthèse factuelle 3-5 phrases\" }"
+      }
+    },
+    {
+      "name": "Analysis Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3696,
+        688
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\":false,\"error\":\"Analysis failed\",\"stage\":\"analyse\",\"message\":\"Échec analyse IA après retries — réessayer plus tard\"}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "name": "Build Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3696,
+        496
+      ],
+      "parameters": {
+        "jsCode": "const formData = $(\"Combine Texts\").first().json;\nconst iaOutput = $input.first().json;\nlet result = iaOutput;\nif (typeof iaOutput === \"string\") { try { result = JSON.parse(iaOutput); } catch(e) { result = {}; } }\nif (result && result.output && typeof result.output === \"object\") result = result.output;\nconst skillsScore = Math.max(0, Math.min(30, parseInt(result.skills_score) || 0));\nconst experienceScore = Math.max(0, Math.min(30, parseInt(result.experience_score) || 0));\nconst motivationScore = Math.max(0, Math.min(20, parseInt(result.motivation_score) || 0));\nconst fitScore = Math.max(0, Math.min(20, parseInt(result.fit_score) || 0));\nconst totalScore = result.total_score ? parseInt(result.total_score) : skillsScore + experienceScore + motivationScore + fitScore;\nlet recommendation = result.recommendation || \"review\";\nif (![\"shortlisted\",\"review\",\"rejected\"].includes(recommendation)) {\n  if (totalScore >= 75) recommendation = \"shortlisted\";\n  else if (totalScore >= 50) recommendation = \"review\";\n  else recommendation = \"rejected\";\n}\nlet comment = result.comment || \"\";\nif (!comment || comment.length < 20) comment = \"Score \" + totalScore + \"/100.\";\nreturn [{ json: { ...formData, skills_score: skillsScore, experience_score: experienceScore, motivation_score: motivationScore, fit_score: fitScore, total_score: totalScore, recommendation: recommendation, comment: comment.substring(0, 2000), stage: \"analyse\", error: false } }];"
+      }
+    },
+    {
+      "name": "Route by Score",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        3920,
+        464
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.recommendation }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "shortlisted"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.recommendation }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "review"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.recommendation }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "rejected"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "review"
+        }
+      }
+    },
+    {
+      "name": "Postgres Save",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4144,
+        496
+      ],
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "mode": "list",
+          "value": "candidats"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "nom": "={{ $json.nom }}",
+            "email": "={{ $json.email }}",
+            "telephone": "={{ $json.telephone }}",
+            "poste": "={{ $json.poste }}",
+            "message": "={{ $json.message }}",
+            "score_total": "={{ $json.total_score }}",
+            "score_competences": "={{ $json.skills_score }}",
+            "score_experience": "={{ $json.experience_score }}",
+            "score_motivation": "={{ $json.motivation_score }}",
+            "score_adequation": "={{ $json.fit_score }}",
+            "recommandation": "={{ $json.recommendation }}",
+            "commentaire_ia": "={{ $json.comment }}",
+            "source": "Web App",
+            "date_candidature": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    },
+    {
+      "name": "Notify Recruiter",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        4368,
+        400
+      ],
+      "parameters": {
+        "sendTo": "rh@example.com",
+        "subject": "={{ \"Candidature — \" + $(\"Build Result\").first().json.nom + \" (\" + $(\"Build Result\").first().json.poste + \") — Score: \" + $(\"Build Result\").first().json.total_score + \"/100\" }}",
+        "message": "={{ \"Candidat: \" + $(\"Build Result\").first().json.nom + \"\\nEmail: \" + $(\"Build Result\").first().json.email + \"\\nPoste: \" + $(\"Build Result\").first().json.poste + \"\\nScore: \" + $(\"Build Result\").first().json.total_score + \"/100\\nRecommandation: \" + $(\"Build Result\").first().json.recommendation + \"\\n\\nCommentaire:\\n\" + $(\"Build Result\").first().json.comment }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1500
+    },
+    {
+      "name": "Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        4592,
+        400
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, nom: $(\"Build Result\").first().json.nom, poste: $(\"Build Result\").first().json.poste, score: $(\"Build Result\").first().json.total_score, recommendation: $(\"Build Result\").first().json.recommendation, comment: $(\"Build Result\").first().json.comment }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "name": "Infra Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        4368,
+        592
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\":false,\"error\":\"Infrastructure failed\",\"stage\":\"infra\",\"message\":\"Échec sauvegarde Postgres après retries\"}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "name": "Doc — Vue d'ensemble",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        32,
+        496
+      ],
+      "parameters": {
+        "content": "## Assistant RH v11\n\nFlux: Auth X-API-Key -> Validation -> Gemini OCR (+ fallback Read PDF) -> LLM score -> Postgres+Gmail\n\nWebhook: POST /webhook/rh-candidature-v11\nHeader: X-API-Key (env N8N_WEBHOOK_API_KEY)\nPayload: nom, email, telephone, poste, message, cv_base64, lettre_base64\nSeuils: shortlisted >=75 | review 50-74 | rejected <50",
+        "height": 648,
+        "width": 676,
+        "color": 4
+      }
+    },
+    {
+      "name": "Doc — Erreurs & Retries",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        80
+      ],
+      "parameters": {
+        "content": "## Erreurs & Retries\n\n401 auth | 400 validation | 422 extraction | 502 analyse | 500 Postgres\nRetries max 3: Gemini, IA Analyzer, Postgres, Gmail\nGmail: continueRegularOutput (ne bloque pas la reponse)\nGemini rate-limit -> fallback Read PDF (texte natif)",
+        "height": 620,
+        "width": 960,
+        "color": 3
+      }
+    },
+    {
+      "name": "Restore Binary for Lettre",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        720
+      ],
+      "parameters": {
+        "jsCode": "const decoded = $(\"Extract + Decode\").first();\nreturn [{ json: { ...decoded.json }, binary: decoded.binary }];"
+      }
+    },
+    {
+      "name": "Fallback Read CV PDF",
+      "type": "n8n-nodes-base.readPDF",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        928
+      ],
+      "parameters": {
+        "binaryPropertyName": "cv"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000
+    },
+    {
+      "name": "Fallback Read Lettre PDF",
+      "type": "n8n-nodes-base.readPDF",
+      "typeVersion": 1,
+      "position": [
+        2672,
+        816
+      ],
+      "parameters": {
+        "binaryPropertyName": "lettre"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000
+    },
+    {
+      "name": "Restore Binary CV Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        928
+      ],
+      "parameters": {
+        "jsCode": "const decoded = $(\"Extract + Decode\").first();\nreturn [{ json: { ...decoded.json, gemini_fallback: true }, binary: decoded.binary }];"
+      }
+    },
+    {
+      "name": "Restore Binary Lettre Fallback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2448,
+        816
+      ],
+      "parameters": {
+        "jsCode": "const decoded = $(\"Extract + Decode\").first();\nconst cvNode = $(\"Extract CV IA\").first()?.json || $(\"Fallback Read CV PDF\").first()?.json || {};\nreturn [{ json: { ...decoded.json, gemini_fallback: true, _cv_raw: cvNode }, binary: decoded.binary }];"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Candidature": {
+      "main": [
+        [
+          {
+            "node": "Check Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Auth": {
+      "main": [
+        [
+          {
+            "node": "Auth OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth OK?": {
+      "main": [
+        [
+          {
+            "node": "Extract + Decode",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auth Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract + Decode": {
+      "main": [
+        [
+          {
+            "node": "Payload Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload Valid?": {
+      "main": [
+        [
+          {
+            "node": "Extract CV IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validation Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract CV IA": {
+      "main": [
+        [
+          {
+            "node": "Restore Binary for Lettre",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore Binary CV Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Lettre IA": {
+      "main": [
+        [
+          {
+            "node": "Combine Texts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore Binary Lettre Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Texts": {
+      "main": [
+        [
+          {
+            "node": "Extraction OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraction OK?": {
+      "main": [
+        [
+          {
+            "node": "IA Analyzer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraction Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IA Analyzer": {
+      "main": [
+        [
+          {
+            "node": "Build Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Analysis Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "IA Analyzer",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "IA Analyzer",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Result": {
+      "main": [
+        [
+          {
+            "node": "Route by Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Score": {
+      "main": [
+        [
+          {
+            "node": "Postgres Save",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres Save",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres Save",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Postgres Save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postgres Save": {
+      "main": [
+        [
+          {
+            "node": "Notify Recruiter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Infra Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Recruiter": {
+      "main": [
+        [
+          {
+            "node": "Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Binary for Lettre": {
+      "main": [
+        [
+          {
+            "node": "Extract Lettre IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Binary CV Fallback": {
+      "main": [
+        [
+          {
+            "node": "Fallback Read CV PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Read CV PDF": {
+      "main": [
+        [
+          {
+            "node": "Restore Binary for Lettre",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraction Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Binary Lettre Fallback": {
+      "main": [
+        [
+          {
+            "node": "Fallback Read Lettre PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback Read Lettre PDF": {
+      "main": [
+        [
+          {
+            "node": "Combine Texts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraction Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

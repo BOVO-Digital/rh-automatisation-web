@@ -46,7 +46,7 @@ web/
 3. POST multipart → /api/submit
 4. API route parse + validate + sanitize
 5. Forward multipart → N8N_WEBHOOK_URL
-6. n8n traite (PDF extraction + IA + scoring + airtable + email)
+6. n8n traite (PDF extraction + IA + scoring + Postgres + email)
 7. API route retourne { ok: true, nom, poste }
 8. Client redirect → /merci?nom=xxx&poste=yyy
 ```

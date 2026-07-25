@@ -109,7 +109,7 @@
 
 - [ ] **T4.2** Test end-to-end
   - Soumettre candidature de test
-  - Vérifier : n8n reçoit, PDF extrait, IA analyse, Airtable créé, emails envoyés
+  - Vérifier : n8n reçoit, PDF extrait, IA analyse, Postgres créé, emails envoyés
   - Tester : fichier invalide, fichier trop gros, champs manquants
 
 - [ ] **T4.3** Optimisation

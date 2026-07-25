@@ -253,7 +253,7 @@ N8N_WEBHOOK_URL=https://n8n-instance.com/webhook/rh-candidature
 
 ### Sprint 4 — Déploiement
 - [ ] Config Vercel (env vars)
-- [ ] Test end-to-end (soumettre → n8n → airtable → email)
+- [ ] Test end-to-end (soumettre → n8n → Postgres → email)
 - [ ] Optimisation (images, fonts, lazy)
 - [ ] README final
 

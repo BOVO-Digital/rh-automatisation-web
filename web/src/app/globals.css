@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: var(--font-inter);
+  --font-display: var(--font-syne), ui-sans-serif, system-ui, sans-serif;
   --animate-gradient-mesh: gradientMesh 15s ease infinite;
 
   @keyframes gradientMesh {
@@ -19,11 +20,11 @@
 }
 
 @utility bg-gradient-mesh {
-  background: radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.15), transparent 40%),
-              radial-gradient(circle at 85% 30%, rgba(16, 185, 129, 0.1), transparent 40%),
-              radial-gradient(circle at 50% 80%, rgba(139, 92, 246, 0.1), transparent 40%);
+  background: radial-gradient(circle at 12% 40%, rgba(45, 212, 191, 0.14), transparent 42%),
+              radial-gradient(circle at 88% 28%, rgba(56, 189, 248, 0.1), transparent 40%),
+              radial-gradient(circle at 50% 85%, rgba(163, 230, 53, 0.06), transparent 45%);
   background-size: 200% 200%;
-  background-color: #0f172a;
+  background-color: #0b1220;
   animation: gradientMesh 15s ease infinite;
 }
 
