@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-inter);
+  --animate-gradient-mesh: gradientMesh 15s ease infinite;
+
+  @keyframes gradientMesh {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  --animate-shimmer: shimmer 2s linear infinite;
+  
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+
+@utility bg-gradient-mesh {
+  background: radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.15), transparent 40%),
+              radial-gradient(circle at 85% 30%, rgba(16, 185, 129, 0.1), transparent 40%),
+              radial-gradient(circle at 50% 80%, rgba(139, 92, 246, 0.1), transparent 40%);
+  background-size: 200% 200%;
+  background-color: #0f172a;
+  animation: gradientMesh 15s ease infinite;
+}
+
+@layer base {
+  body {
+    @apply text-slate-100 bg-slate-900 antialiased;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
